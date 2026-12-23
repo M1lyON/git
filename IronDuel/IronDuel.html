@@ -154,7 +154,7 @@ function scenery(){
 }
 window.addEventListener('resize',()=>{if(!$('home').hidden)scenery()});scenery();
 
-const W=27,H=15,N=W*H, A=7*W+1,B=7*W+25,dx=[0,1,0,-1],dy=[-1,0,1,0],
+const W=27,H=15,N=W*H, dx=[0,1,0,-1],dy=[-1,0,1,0],
  cell=(x,y)=>Math.floor(x)+Math.floor(y)*W, pos=t=>cell(t.x,t.y), cx=n=>n%W+.5,cy=n=>Math.floor(n/W)+.5,
  dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
 const models=[
@@ -164,16 +164,131 @@ const models=[
  {name:'狙击坦克',hp:70,power:50,speed:3.65,delay:1.32}];
 const modes=['双人混战','合作突围','阵营对抗'],hints=['躲开 AI 的围攻，击毁对手。最后存活的玩家获胜。','并肩作战，消灭全部 AI。只要一人存活，双方都能得分。','各带一支 AI 小队，消灭对方全部单位即可获胜。'];
 const powers=['能量护盾','双倍炮弹','应急维修','极速履带','快速装填'], colors=['#50e6ff','#ffb83e','#70f5a3','#ff8be2','#cd9eff'];
-const levels=['简单','普通','困难','地狱'],maps=['落日要塞','双河峡谷','钢铁工厂','随机战场'];
+const levels=['简单','普通','困难','地狱'],maps=['落日要塞','双河峡谷','钢铁工厂','随机战场 · 每局重生成'];
 function base(){return Array.from({length:N},(_,i)=>+(cx(i)<1||cx(i)>W-1||cy(i)<1||cy(i)>H-1)*2)}
-function reachable(m){
- let q=[A],seen=new Set(q);
- for(let v of q)for(let k of [1,-1,W,-W]){let n=v+k;if(!seen.has(n)&&[0,1,4].includes(m[n])){seen.add(n);q.push(n)}}
+const steps=[1,-1,W,-W],openTile=v=>v===0||v===4;
+const exits=(m,i)=>steps.reduce((n,d)=>n+Number(openTile(m[i+d])),0);
+const gap=(a,b)=>Math.hypot(cx(a)-cx(b),cy(a)-cy(b));
+const choose=(array,r=Math.random)=>array[Math.floor(r()*array.length)];
+// Only cells that a tank can drive through right now count as connected.
+function reachable(m,start=m.findIndex(openTile)){
+ const q=[],seen=new Set();
+ if(openTile(m[start])){q.push(start);seen.add(start)}
+ for(const v of q)for(const d of steps){
+  const n=v+d;
+  if(!seen.has(n)&&openTile(m[n])){seen.add(n);q.push(n)}
+ }
  return seen
 }
+function looseCells(m){
+ const area=reachable(m);
+ return m.flatMap((v,n)=>openTile(v)&&!area.has(n)?[n]:[])
+}
+function spawnFloor(m){
+ return m.flatMap((v,i)=>v===0&&exits(m,i)>=2?[i]:[])
+}
 function valid(m){
- const s=reachable(m);
- return s.has(B)&&[...s].filter(i=>!m[i]&&Math.min(Math.abs(cx(i)-1.5)+Math.abs(cy(i)-7.5),Math.abs(cx(i)-25.5)+Math.abs(cy(i)-7.5))>=5).length>=8
+ return !looseCells(m).length&&spawnFloor(m).length>=10
+}
+// Older editor maps could require a shot to escape. Open gaps on the round copy only.
+function playable(source){
+ const m=source.slice();
+ for(let pass=0;pass<N;pass++){
+  const outside=looseCells(m);
+  if(!outside.length)break;
+  let a,b,best=Infinity;
+  for(const i of reachable(m))for(const j of outside){
+   let d=Math.abs(cx(i)-cx(j))+Math.abs(cy(i)-cy(j));
+   if(d<best){a=i;b=j;best=d}
+  }
+  while(a!==b){a+=cx(a)!==cx(b)?Math.sign(cx(b)-cx(a)):Math.sign(b-a)*W;m[a]=0}
+ }
+ return m
+}
+// Try complete wall runs, rejecting any that make an island or a one-way pocket.
+function randomTerrain(r){
+ const m=base(),int=n=>Math.floor(r()*n);
+ const [quota,length,bend,water,steel]=choose([
+  [62,3,.12,.05,.28], [83,6,.42,.06,.43],
+  [78,5,.23,.32,.2], [94,4,.60,.09,.32], [72,7,.10,.15,.30]
+ ],r);
+ let left=quota+int(8),free=(W-2)*(H-2);
+ for(let tries=0;tries<220&&left>0;tries++){
+  const kind=r()<water?3:r()<steel?2:1;
+  const len=Math.min(left,1+int(length)),turn=r()<bend?1+int(Math.max(1,len-1)):len;
+  let d=int(4),n=1+int(W-2)+(1+int(H-2))*W;
+  const run=[];
+  for(let k=0;k<len&&m[n]===0;k++){
+   run.push(n);m[n]=kind;
+   if(k+1===turn)d=(d+(r()<.5?1:3))%4;
+   n+=dx[d]+dy[d]*W
+  }
+  if(!run.length)continue;
+  const pocket=run.some(v=>steps.some(k=>m[v+k]===0&&exits(m,v+k)<2));
+  if(pocket||reachable(m).size!==free-run.length){
+   for(const v of run)m[v]=0
+  }else{left-=run.length;free-=run.length}
+ }
+ const patches=8+int(10);
+ for(let i=0;i<patches;i++){
+  let n=1+int(W-2)+(1+int(H-2))*W;
+  const size=1+int(4);
+  for(let j=0;j<size&&m[n]===0;j++){m[n]=4;n+=choose(steps,r)}
+ }
+ return m
+}
+let lastStarts=[];
+function deployment(m,mode,count,r=Math.random){
+ const candidates=spawnFloor(m),total=count*(mode===2?2:1);
+ if(candidates.length<total+2)return null;
+ const fresh=candidates.filter(n=>!lastStarts.includes(n));
+ const pool=fresh.length>=total+2?fresh:candidates;
+ let p,q,available;
+ // Duelists start apart and off each other's firing axis. Allies start within reach.
+ for(let attempt=0;attempt<30;attempt++){
+  p=choose(pool,r);
+  const options=pool.filter(n=>mode===1?gap(n,p)>=4&&gap(n,p)<=9:
+   gap(n,p)>=12&&cx(n)!==cx(p)&&cy(n)!==cy(p));
+  if(!options.length)continue;
+  q=choose(options,r);
+  available=candidates.filter(n=>gap(p,n)>=5&&gap(q,n)>=5);
+  if(available.length>=total){
+   const unused=available.filter(n=>!lastStarts.includes(n));
+   if(unused.length>=total)available=unused;
+   break
+  }
+  available=null
+ }
+ // A deliberately small custom map may not have room for normal safety distances.
+ if(!available){
+  p=choose(pool,r);
+  q=pool.filter(n=>n!==p).sort((a,b)=>gap(b,p)-gap(a,p))[0];
+  available=candidates.filter(n=>n!==p&&n!==q)
+ }
+ const places=[p,q];
+ for(let i=0;i<total;i++){
+  let best=-Infinity,index=0;
+  for(let j=0;j<available.length;j++){
+   const n=available[j],near=Math.min(...places.map(v=>gap(v,n)));
+   const d1=gap(n,p),d2=gap(n,q);
+   const side=mode===2?clamp((i%2===0?d2-d1:d1-d2)*.6,-5,5):0;
+   const exposed=[p,q].some(v=>cx(v)===cx(n)||cy(v)===cy(n));
+   const score=Math.min(near,7)+side+r()*4-(exposed?2:0)-(near<3?24:0);
+   if(score>best){best=score;index=j}
+  }
+  places.push(available.splice(index,1)[0])
+ }
+ lastStarts=places.slice();
+ return places
+}
+function facing(m,n,target){
+ let best=-Infinity,dir=0;
+ for(let d=0;d<4;d++){
+  if(!openTile(m[n+dx[d]+W*dy[d]]))continue;
+  const score=(cx(target)-cx(n))*dx[d]+(cy(target)-cy(n))*dy[d];
+  if(score>best){dir=d;best=score}
+ }
+ return dir
 }
 function terrain(id,r=Math.random){
  let m=base();
@@ -188,13 +303,7 @@ function terrain(id,r=Math.random){
  }else if(id===2){
  rect(2,2,1,3,2);rect(4,2,2,1,1);rect(5,3,1,3,2);rect(3,7,3,1,4);rect(7,5,1,2,1);
  rect(8,2,1,2,2);rect(10,2,3,1,1);rect(10,4,1,3,2);rect(12,5,2,1,4);put(13,7,1)
- }else{
- for(let y=1;y<=7;y++)for(let x=1;x<=13;x++){
- let a=r();if(x<4&&y>4)continue;put(x,y,a<.13?1:a<.22?2:a<.27?3:a<.38?4:0)}
- for(let x=2;x<=13;x++)if(m[x+7*W]===2||m[x+7*W]===3)put(x,7,0);
- let reach=reachable(m);for(let i=0;i<N;i++)if(!reach.has(i)&&[0,1,4].includes(m[i]))m[i]=2;
- if(!valid(m))return terrain(0)
- }
+ }else return randomTerrain(r);
  return m
 }
 // A* on tank-sized cells. A brick is traversable after firing a shell.
@@ -212,22 +321,20 @@ function route(m,from,to,avoid){
  return from
 }
 function makeGame(config){
- let {mode,diff,count,m,players}=config;
+ let {mode,diff,count,players}=config;
+ const m=playable(config.m),positions=deployment(m,mode,count);
+ if(!positions)return null;
  let g={...config,m:m.slice(),time:0,units:[],shots:[],items:[],fx:[],next:6,result:null,shake:0,marks:[],traces:[]};
  function add(n,team,kind,human){
+ const target=human?positions[1-g.units.length]:
+  team===2?(gap(n,positions[0])<=gap(n,positions[1])?positions[0]:positions[1]):positions[1-team];
  let spec=models[kind],max=human?spec.hp:Math.round(spec.hp*[.45,.62,.82,1][diff]);
- g.units.push({x:cx(n),y:cy(n),dir:cx(n)<W/2?1:3,hp:max,max,team,kind,spec,human,id:g.units.length,cd:human?0:1.2,
+ g.units.push({x:cx(n),y:cy(n),dir:facing(m,n,target),hp:max,max,team,kind,spec,human,id:g.units.length,cd:human?0:1.2,
  kills:0,hits:0,loot:0,shield:0,boost:0,rapid:0,double:false,step:0,think:human?0:1.15,move:-1,way:null,retreat:0,aim:0})
  }
- add(A,0,players[0].kind,true);add(B,mode===1?0:1,players[1].kind,true);
- const s=reachable(m);
- let slots=[...s].filter(i=>!m[i]&&g.units.every(u=>Math.abs(u.x-cx(i))+Math.abs(u.y-cy(i))>=5));
- for(let i=0;i<count*(mode===2?2:1);i++){
- let team=mode===2?i%2:2;
- const value=n=>Math.min(...g.units.map(u=>Math.hypot(u.x-cx(n),u.y-cy(n))))+(team===2?0:(team===0?W-cx(n):cx(n))*.57);
- let best=0,score=-Infinity;
- for(let j=0;j<slots.length;j++){let s=value(slots[j]);if(s>score){best=j;score=s}}
- add(slots.splice(best,1)[0],team,mode===2?[1,0,2,3][i>>1]:[0,1,0,2,3][i%5],false)
+ add(positions[0],0,players[0].kind,true);add(positions[1],mode===1?0:1,players[1].kind,true);
+ for(let i=0;i<positions.length-2;i++){
+  add(positions[i+2],mode===2?i%2:2,mode===2?[1,0,2,3][i>>1]:[0,1,0,2,3][i%5],false)
  }
  for(let k=0;k<4;k++)drop(g,k);
  return g
@@ -427,14 +534,28 @@ function render(g,countdown){
  if(u.human&&u.cd>0){c.fillStyle='#0a0f21';c.fillRect(x-13,y+19,26,4);c.fillStyle='#ffcc43';c.fillRect(x-12,y+20,24*(1-u.cd/u.spec.delay),2)}
  if(u.double){c.fillStyle=colors[1];c.fillRect(x-3,y-3,6,6)}
  c.fillStyle='#0b0c16';c.fillRect(x-17,y-25,34,6);c.fillStyle=tone;c.fillRect(x-16,y-24,32*u.hp/u.max,4);
- if(u.human)label(c,'P'+(u.id+1),x,y-27,tone,15)
+ if(u.human&&countdown<=0)label(c,'P'+(u.id+1),x,y-27,tone,15)
  }
  for(let b of g.shots){let x=b.x*40,y=b.y*40;let v=b.double?6:3;
  for(let j=3;j>0;j--){c.fillStyle=b.double?'#ff832787':b.owner.human?'#ffcc5288':'#ff566a99';c.fillRect(x-v-j*b.vx*.28,y-v-j*b.vy*.28,2*v,2*v)}
  c.fillStyle='#fffac6';c.fillRect(x-v,y-v,2*v,2*v)}
  for(let p of g.fx){c.fillStyle=p.f;c.fillRect(p.x*40,p.y*40,p.size,p.size)}
  for(let p of g.marks)label(c,p.label,p.x*40,p.y*40-12,p.f,17);
- if(countdown>0){c.fillStyle='#090d1d77';c.fillRect(0,0,1080,600);label(c,countdown>.4?Math.ceil(countdown-.4):'开战！',540,330,'#ffcf50',86)}
+ if(countdown>0){
+  c.fillStyle='#090d1d66';c.fillRect(0,0,1080,600);
+  let y=300;
+  for(const t of g.units.slice(0,2)){
+   let x=t.x*40,z=t.y*40,col=t.id?'#ff796f':'#57d7ff';
+   if(Math.abs(x-540)<130&&Math.abs(z-300)<90)y=32;
+   let a=24+Math.round(4*Math.sin(countdown*9));
+   c.fillStyle=col;
+   for(let i of [-1,1])for(let j of [-1,1]){
+    c.fillRect(x+i*a,z+j*a,-i*13,-j*4);c.fillRect(x+i*a,z+j*a,-i*4,-j*13)
+   }
+   label(c,'P'+(t.id+1),x,z-32,col,23)
+  }
+  label(c,countdown>.4?Math.ceil(countdown-.4):'开战！',540,y===32?32:330,'#ffcf50',y===32?30:86)
+ }
  c.restore();
 }
 let ac,muted=false,music=0;
@@ -497,7 +618,7 @@ function profile(q){
  modal(q.name+' · '+title(q),'<div class="box">Lv.'+rank(q)+'　经验 '+q.xp%100+' / 100　积分 '+q.wins+'　击毁 '+q.kills+'　拾取 '+q.loot+'</div><h3>成就与称号</h3>'+unlocks.map(([a,b,c,fn])=>'<p class="'+(fn(q)?'gold':'')+'">'+(fn(q)?'◆ ':'◇ ')+a+' · '+b+'　'+c+'</p>').join('')+'<h3>历史战绩</h3><table><tr><th>日期</th><th>模式</th><th>对手 / 队友</th><th>击毁</th><th>积分</th></tr>'+q.history.slice().reverse().map(({ev,i,win})=>'<tr><td>'+new Date(ev.time).toLocaleDateString()+'</td><td>'+modes[ev.mode]+'</td><td>'+esc(ev.players[1-i].name)+'</td><td>'+ev.players[i].kills+'</td><td>'+(win?'+1':'0')+'</td></tr>').join('')+'</table>',records)
 }
 function guide(){
- modal('战斗手册','<h3>操作</h3><p>P1 用 WASD 移动，J 开火。P2 用方向键移动，Enter 或小键盘 0 开火。按住可连续射击。炮口跟随最后的移动方向。P 或 Esc 暂停，M 切换声音。</p><p>砖墙一炮击碎，钢墙不可摧毁。炮弹能飞越水面，草丛会降低 AI 的追击优先级。队友之间可以穿行，炮火不会误伤。紫色坦克是敌军，阵营战中 AI 跟随本方颜色。</p><h3>规则与计分</h3>'+hints.map((s,i)=>'<p><b class="gold">'+modes[i]+'</b>　'+s+'</p>').join('')+'<p>每位胜者加 1 分，平局或战败不扣分。每局获得 20 经验，胜利额外 30，每击毁一辆再加 5。每 100 经验升一级。皮肤只改变外观。退出未完对局不计分。</p><h3>驾驶坦克拾取道具</h3>'+powers.map((s,i)=>'<p style="color:'+colors[i]+'">'+['◇','×2','+','»','R'][i]+'　'+s+'　'+['6 秒免疫炮弹伤害','下一发伤害翻倍，打空也会消耗，不叠加','立即恢复 45 点血量，不超过上限','7 秒内移速提升 45%','7 秒内装填时间缩短 47%'][i]+'</p>').join('')+'<p>只有玩家能拾取道具。重复拾取限时道具会刷新持续时间。建议使用英文输入法，避免按键被拦截。</p>')
+ modal('战斗手册','<h3>操作</h3><p>P1 用 WASD 移动，J 开火。P2 用方向键移动，Enter 或小键盘 0 开火。按住可连续射击。炮口跟随最后的移动方向。P 或 Esc 暂停，M 切换声音。</p><p>砖墙一炮击碎，钢墙不可摧毁。炮弹能飞越水面，草丛会降低 AI 的追击优先级。队友之间可以穿行，炮火不会误伤。紫色坦克是敌军，阵营战中 AI 跟随本方颜色。</p><h3>地图与出生点</h3><p>默认「随机战场」每局重排墙体和地形。预设图和自制图保留布局，出生点仍随机。倒计时期间用蓝框找 P1、红框找 P2。旧地图若有封闭区域，开局会临时打通，不会改动原图。</p><h3>规则与计分</h3>'+hints.map((s,i)=>'<p><b class="gold">'+modes[i]+'</b>　'+s+'</p>').join('')+'<p>每位胜者加 1 分，平局或战败不扣分。每局获得 20 经验，胜利额外 30，每击毁一辆再加 5。每 100 经验升一级。皮肤只改变外观。退出未完对局不计分。</p><h3>驾驶坦克拾取道具</h3>'+powers.map((s,i)=>'<p style="color:'+colors[i]+'">'+['◇','×2','+','»','R'][i]+'　'+s+'　'+['6 秒免疫炮弹伤害','下一发伤害翻倍，打空也会消耗，不叠加','立即恢复 45 点血量，不超过上限','7 秒内移速提升 45%','7 秒内装填时间缩短 47%'][i]+'</p>').join('')+'<p>只有玩家能拾取道具。重复拾取限时道具会刷新持续时间。建议使用英文输入法，避免按键被拦截。</p>')
 }
 function button(icon,text,fn,target,iconOnly=false){
  let b=document.createElement('button');b.innerHTML=ico(icon)+(iconOnly?'':'<span>'+text+'</span>');b.title=text;b.setAttribute('aria-label',text);b.onclick=fn;$(target).append(b);return b
@@ -539,7 +660,7 @@ for(let i=0;i<2;i++){
  el.querySelectorAll('.pick button').forEach((b,j)=>b.onclick=()=>{kinds[i]=(kinds[i]+(j?1:3))%4;preview(i)});
  $('name'+i).oninput=()=>{skins[i]=0;preview(i)};preview(i)
 }
-mapList();
+mapList('3');
 async function init(){
  try{data=await loadData();stats();mapList();ready=true;preview(0);preview(1);$('status').textContent=(local?'浏览器本地存档':'SQLite 本地存档')+'　·　本地双人同屏　·　每胜一局 +1 分'}
  catch{$('status').textContent='存档不可用，请检查浏览器存储权限或重新启动游戏';toast('暂时无法读取存档')}
@@ -549,15 +670,23 @@ init();
 function editor(){
  if(!ready)return;
  let sel=$('map').value,existing=data.maps.find(m=>m.id===sel),cells=existing?existing.cells.slice():terrain(+sel),brush=1,held=false;
- modal('地图编辑器','<div class="row wrap" id="brush"></div><canvas id="edit" width="1080" height="600"></canvas><p>拖动画笔铺设地形，右键擦除。边框和出生点固定，双方之间需要有可通行或能打穿的路线。</p><div class="row wrap"><button id="empty">清空</button><button id="random">随机</button><input id="mname" class="flex" maxlength="14" placeholder="地图名称"><button id="del">删除</button><button class="primary" id="save">保存并选用</button></div><p id="warning"></p>');
+ modal('地图编辑器','<div class="row wrap" id="brush"></div><canvas id="edit" width="1080" height="600"></canvas><p>拖动画笔铺设地形，右键擦除。出生点每局随机分配。地面和草丛必须连通，砖墙也算障碍。</p><div class="row wrap"><button id="empty">清空</button><button id="random">随机</button><input id="mname" class="flex" maxlength="14" placeholder="地图名称"><button id="del">删除</button><button class="primary" id="save">保存并选用</button></div><p id="warning"></p>');
  let c=ctx('edit'),el=$('edit');
  $('mname').value=existing?.name||'';$('del').hidden=!existing;
- function paint(){cells.forEach((v,i)=>tile(c,i,v,0));for(let n of [A,B])label(c,n===A?'P1':'P2',cx(n)*40,cy(n)*40+6,n===A?'#56d4ff':'#ff796f',20)}
+ function paint(){
+  cells.forEach((v,i)=>tile(c,i,v,0));
+  let blocked=looseCells(cells),count=spawnFloor(cells).length;
+  c.fillStyle='#ff415975';
+  for(let n of blocked)c.fillRect((cx(n)-.5)*40,(cy(n)-.5)*40,40,40);
+  $('warning').style.color=blocked.length||count<10?'#ff997d':'#84e5b1';
+  $('warning').textContent=blocked.length?'高亮区域和其他地面不连通，请在墙上留出通道。':
+   count<10?'请保留至少 10 个有两个方向可走的普通地面格。':'全图连通　·　可用出生点 '+count+' 个'
+ }
  function set(k){brush=k;Array.from($('brush').children).forEach((b,j)=>b.classList.toggle('on',j===k))}
  ;['地面','砖墙','钢墙','水域','草丛'].forEach((s,i)=>{let b=document.createElement('button');b.textContent=s;b.onclick=()=>set(i);$('brush').append(b)});
  function mark(e){
  let r=el.getBoundingClientRect(),x=Math.floor((e.clientX-r.left)*W/r.width),y=Math.floor((e.clientY-r.top)*H/r.height),n=x+y*W;
- if(x>0&&x<W-1&&y>0&&y<H-1&&n!==A&&n!==B){cells[n]=e.buttons===2?0:brush;paint()}
+ if(x>0&&x<W-1&&y>0&&y<H-1){cells[n]=e.buttons===2?0:brush;paint()}
  }
  el.oncontextmenu=e=>e.preventDefault();el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);held=true;mark(e)};
  el.onpointermove=e=>{if(held)mark(e)};el.onpointerup=el.onpointercancel=()=>held=false;
@@ -565,14 +694,14 @@ function editor(){
  $('save').onclick=async()=>{
  let name=$('mname').value.trim();
  if(!name)return toast('先给地图起个名字');
- if(!valid(cells))return toast('请连通两个出生点，并留出至少 8 个远离玩家的地面格');
+ if(!valid(cells))return toast('请先按编辑器下方的提示修正地图');
  let old=data.maps.find(m=>m.name===name);
  if(old&&old.id!==existing?.id)return toast('名称已存在，请换一个名称');
  let obj={id:old?.id||id(),name,cells:cells.slice()};
  try{await commit('map',obj);mapList(obj.id);hide();toast('地图已保存')}catch{toast('地图保存失败，请检查存档')}
  };
  $('del').onclick=async()=>{if($('del').textContent==='删除'){$('del').textContent='确认删除';return}
- try{await commit('delete',{id:existing.id});mapList('0');hide()}catch{toast('删除失败')}};
+ try{await commit('delete',{id:existing.id});mapList('3');hide()}catch{toast('删除失败')}};
  set(1);paint()
 }
 let down=[],taps=[],last=0,acc=0,lastHud=0,frameId;
@@ -593,6 +722,7 @@ function start(){
  if(players[0].name===players[1].name)return toast('两位玩家需要不同的名称');
  let v=$('map').value,m=data.maps.find(a=>a.id===v)?.cells||terrain(+v);
  game=makeGame({players,mode,diff:$('diff').selectedIndex,count,m,mapName:$('map').selectedOptions[0].textContent});
+ if(!game)return toast('可用出生点不足，请减少 AI 或在编辑器里增加空地');
  hide();$('toast').hidden=true;document.activeElement.blur();$('home').hidden=true;$('arena').hidden=false;unlock();
  down=[];taps=[];paused=false;countdown=3.4;acc=0;last=performance.now();lastHud=0;music=0;hud(game);render(game,countdown);
  cancelAnimationFrame(frameId);frameId=requestAnimationFrame(loop)
