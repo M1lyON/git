@@ -1,0 +1,26 @@
+/app/
+/checked/
+/tests/
+/dist/
+/bin/
+/obj/
+*.exe
+*.zip
+*.ts
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+*.m2ts
+*.mts
+*.log
+.env*
+.vs/
+# Local prototype and one-off generation files
+/VideoKit.cs
+/check.cs
+/smoke.cs
+/fetch.py
+/upgrade.py
+/result.txt
