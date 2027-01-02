@@ -1,8 +1,28 @@
-# 月白 Luna · v3.9.0
+# 月白 Luna · v4.0.0
 
-月白是一只在 Windows 桌面上生活的 3D 龙娘。她会跟着窗口移动、坐在窗边看你工作，也会在你忙碌时安静休息。互动、记忆和成长记录都在本机处理，无需账号或联网。
+月白是一只住在 Windows 桌面上的 3D 龙娘。她会坐在窗边陪你专注，也会邀你玩游戏、给你写信。中文和英文都能离线使用，无需账号或 API 密钥。
 
-**[下载 v3.9.0 Windows 版及完整源码（ZIP）](https://github.com/M1lyON/git/raw/refs/heads/main/LunaPet/Luna_v3.9.0.zip)** · [观看 24 秒物理动作演示（MP4）](Luna_Physics_v3.9.0.mp4)
+**[下载 Windows 版及完整源码 · Download Luna v4.0.0 for Windows with source (ZIP)](https://github.com/M1lyON/git/raw/refs/heads/main/LunaPet/Luna_v4.0.0.zip)**
+
+## v4.0.0 · 中英文切换
+
+- 右键月白或托盘图标，点击 **English / 简体中文**。也可以打开 **小屋 → 设置**，或者在面板中按 **Ctrl+L**。
+- 语言切换覆盖小屋、换装、动作、照相馆、作息、奖励、聊天、气泡、来信、日记和全部 16 款小游戏，包括玩法提示和结算。
+- 新用户和旧存档默认使用简体中文。偏好保存在本机的 `app/save.json` 中。切换时保留当前对话、游戏进度和穿搭。
+- 自填的称呼、记忆和提醒保留原文。第三方扩展包可能只有一种语言。Windows 原生对话框的系统按钮沿用系统语言。
+
+## English quick start
+
+Luna is an offline 3D desktop companion for 64-bit Windows 10 and 11. She can sit beside your windows, keep you company during focus sessions and play 16 mini-games with you. No account or API key is required.
+
+1. Extract the entire ZIP to a writable folder. Luna requires .NET Framework 4.8. Keep the models and `Packs` next to `app/Luna.exe`.
+2. Run `app/Luna.exe`. Right-click Luna or her tray icon and choose **English / 简体中文**. You can also open **Settings** and use the language button, or press **Ctrl+L** while the cottage is active.
+3. Pick a topic in **Chat** to start a conversation. Open **Games** for two pages of mini-games. Each game shows its controls at the bottom. Press **P** to pause or **Esc** to leave.
+4. To upgrade, exit Luna from the tray and back up `app/save.json`. Copy the backup into the new `app` folder before launching. Back up custom packs separately.
+
+The default language is Simplified Chinese. Luna remembers your choice locally. Personal entries stay in the language you used. Windows controls the buttons in system dialogs.
+
+[Watch the wing, tail and hair animation demo from v3.9.0 (MP4)](Luna_Physics_v3.9.0.mp4)
 
 适用于 Windows 10 / 11 64 位，需要 .NET Framework 4.8。运行桌宠无需安装 Blender、Unity 或 FFmpeg。
 
@@ -39,6 +59,10 @@
 
 压缩包内含 Windows 程序、模型、完整源码和开发说明。解压后，从根目录运行 `source\build.cmd` 可重新编译。操作细节见 `app/使用说明.txt`。
 
-`Luna_v3.9.0.zip` 的 SHA-256 校验值
+本次已完成编译、内置文案覆盖检查和压缩包校验，并抽查英文界面截图。完整运行回归测试尚未完成。
 
-    96c735d124cf5d98b0c3509850090253b7db56b0684f6204aef0c4c55f8d70c8
+Build, text coverage and ZIP integrity checks passed. English screenshots were reviewed. Full runtime regression testing is incomplete.
+
+`Luna_v4.0.0.zip` · SHA-256
+
+    e85dfba8bd14aeaf2ae1b843a0d8ce1d03ac221323bb8bad67050efb74a0e782
